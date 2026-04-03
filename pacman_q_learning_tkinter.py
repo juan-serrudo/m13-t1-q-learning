@@ -50,6 +50,11 @@ class MiniQLearningGridApp:
         self.current_step_in_episode = 0
         self.terminal_state = False
         self.last_event = "Entorno listo."
+        self.path_animation_delay = 180
+        self.animation_running = False
+        self.last_episode_path = [self.agent_position]
+        self.visible_path = [self.agent_position]
+        self.display_agent_position = self.agent_position
 
         self.root = None
         self.canvas = None
@@ -155,6 +160,7 @@ class MiniQLearningGridApp:
     def refresh_view(self):
         if self.canvas is not None:
             self.draw_board()
+            self.draw_episode_path()
             self.draw_objects()
 
         if self.reward_var is not None:
@@ -215,7 +221,7 @@ class MiniQLearningGridApp:
     def draw_objects(self):
         self.draw_square(self.goal_position, "#11a611")
         self.draw_square(self.danger_position, "#ff1b1b")
-        self.draw_agent(self.agent_position)
+        self.draw_agent(self.display_agent_position)
 
     def draw_square(self, position, color):
         left, top, right, bottom = self.cell_bounds(position)
@@ -240,6 +246,42 @@ class MiniQLearningGridApp:
             fill="#1740ff",
             outline="#1740ff",
         )
+
+    def draw_episode_path(self):
+        if len(self.visible_path) < 2:
+            return
+
+        centers = []
+        for position in self.visible_path:
+            left, top, right, bottom = self.cell_bounds(position)
+            centers.extend(((left + right) / 2, (top + bottom) / 2))
+
+        self.canvas.create_line(
+            *centers,
+            fill="#4f77ff",
+            width=3,
+            dash=(5, 3),
+        )
+
+        for index, position in enumerate(self.visible_path[:-1], start=1):
+            left, top, right, bottom = self.cell_bounds(position)
+            cx = (left + right) / 2
+            cy = (top + bottom) / 2
+            self.canvas.create_oval(
+                cx - 5,
+                cy - 5,
+                cx + 5,
+                cy + 5,
+                fill="#8ea8ff",
+                outline="",
+            )
+            self.canvas.create_text(
+                cx,
+                cy - 14,
+                text=str(index),
+                fill="#2c3c7e",
+                font=("Segoe UI", 8, "bold"),
+            )
 
     def cell_bounds(self, position):
         x, y = position
@@ -306,7 +348,7 @@ class MiniQLearningGridApp:
         )
         self.q_table[state][action_name] = updated_q
 
-    def run_learning_step(self):
+    def run_learning_step(self, update_visible_path=True):
         if self.terminal_state:
             self.start_new_episode(randomize_positions=True, keep_q_values=True)
 
@@ -323,6 +365,10 @@ class MiniQLearningGridApp:
         self.total_steps += 1
         self.terminal_state = done
         self.last_event = f"{action_name}: {event} ({reward:+.2f})"
+        self.last_episode_path.append(self.agent_position)
+        self.display_agent_position = self.agent_position
+        if update_visible_path:
+            self.visible_path = list(self.last_episode_path)
 
         if done:
             self.episodes_completed += 1
@@ -332,6 +378,11 @@ class MiniQLearningGridApp:
         return done
 
     def step_learning(self):
+        if self.animation_running:
+            self.last_event = "Espera a que termine la animacion del episodio."
+            self.refresh_view()
+            return
+
         done = self.run_learning_step()
         if done:
             result = "meta" if self.agent_position == self.goal_position else "peligro"
@@ -345,6 +396,11 @@ class MiniQLearningGridApp:
         self.refresh_view()
 
     def run_fast_episode(self):
+        if self.animation_running:
+            self.last_event = "Espera a que termine la animacion del episodio."
+            self.refresh_view()
+            return
+
         if self.terminal_state:
             self.last_event = (
                 "El episodio ya termino. Pulsa Reset para generar un nuevo entorno."
@@ -353,7 +409,7 @@ class MiniQLearningGridApp:
             return
 
         while not self.terminal_state and self.current_step_in_episode < self.max_steps_per_episode:
-            self.run_learning_step()
+            self.run_learning_step(update_visible_path=False)
 
         if not self.terminal_state:
             self.episodes_completed += 1
@@ -377,11 +433,23 @@ class MiniQLearningGridApp:
                 f"{self.current_episode_reward:.2f}"
             )
 
+        self.visible_path = [self.last_episode_path[0]]
+        self.display_agent_position = self.last_episode_path[0]
         self.refresh_view()
         if self.root is not None:
             self.root.update_idletasks()
+            self.animation_running = True
+            self.root.after(150, lambda: self.animate_episode_path(1))
+        else:
+            self.visible_path = list(self.last_episode_path)
+            self.display_agent_position = self.agent_position
 
     def reset_environment_random(self):
+        if self.animation_running:
+            self.last_event = "Espera a que termine la animacion antes de usar Reset."
+            self.refresh_view()
+            return
+
         self.start_new_episode(randomize_positions=True, keep_q_values=True)
         self.last_event = (
             "Reset manual aplicado. Se generaron nuevas posiciones sin borrar la Q-table."
@@ -404,12 +472,31 @@ class MiniQLearningGridApp:
         self.current_episode_reward = 0.0
         self.current_step_in_episode = 0
         self.terminal_state = False
+        self.last_episode_path = [self.agent_position]
+        self.visible_path = [self.agent_position]
+        self.display_agent_position = self.agent_position
 
     def generate_random_positions(self):
         positions = [(x, y) for y in range(self.grid_rows) for x in range(self.grid_cols)]
         self.random.shuffle(positions)
         agent, goal, danger = positions[:3]
         return agent, goal, danger
+
+    def animate_episode_path(self, path_index):
+        if path_index >= len(self.last_episode_path):
+            self.visible_path = list(self.last_episode_path)
+            self.display_agent_position = self.agent_position
+            self.animation_running = False
+            self.refresh_view()
+            return
+
+        self.visible_path = self.last_episode_path[: path_index + 1]
+        self.display_agent_position = self.last_episode_path[path_index]
+        self.refresh_view()
+        self.root.after(
+            self.path_animation_delay,
+            lambda: self.animate_episode_path(path_index + 1),
+        )
 
     def simulate_training(self, episode_count):
         results = []

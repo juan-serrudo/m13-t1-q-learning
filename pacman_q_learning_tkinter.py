@@ -346,13 +346,18 @@ class MiniQLearningGridApp:
 
     def run_fast_episode(self):
         if self.terminal_state:
-            self.start_new_episode(randomize_positions=True, keep_q_values=True)
+            self.last_event = (
+                "El episodio ya termino. Pulsa Reset para generar un nuevo entorno."
+            )
+            self.refresh_view()
+            return
 
         while not self.terminal_state and self.current_step_in_episode < self.max_steps_per_episode:
             self.run_learning_step()
 
         if not self.terminal_state:
             self.episodes_completed += 1
+            self.terminal_state = True
             self.last_episode_reward = self.current_episode_reward
             self.last_episode_summary = (
                 f"limite de pasos | recompensa {self.current_episode_reward:.2f}"
@@ -375,13 +380,6 @@ class MiniQLearningGridApp:
         self.refresh_view()
         if self.root is not None:
             self.root.update_idletasks()
-
-        self.start_new_episode(randomize_positions=True, keep_q_values=True)
-        self.last_event = (
-            "Nuevo episodio aleatorio listo. "
-            "La Q-table conserva lo aprendido."
-        )
-        self.refresh_view()
 
     def reset_environment_random(self):
         self.start_new_episode(randomize_positions=True, keep_q_values=True)
